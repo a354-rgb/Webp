@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>도서관 좌석 예약</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 25px 12px;
+      font-family: Arial, "Malgun Gothic", sans-serif;
+      background: #f3f6fa;
+      color: #263445;
+    }
+
+    .container {
+      max-width: 850px;
+      margin: auto;
+      padding: 25px;
+      background: white;
+      border-radius: 15px;
+      box-shadow: 0 5px 20px #00000010;
+    }
+
+    h1 {
+      text-align: center;
+      color: #234a73;
+    }
+
+    .status {
+      display: flex;
+      justify-content: space-around;
+      padding: 18px;
+      background: #edf5fc;
+      border-radius: 10px;
+      margin: 20px 0;
+    }
+
+    .status div { text-align: center; }
+
+    .status strong {
+      display: block;
+      font-size: 25px;
+      color: #2468a5;
+    }
+
+    .seat-map {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 7px;
+    }
+
+    .seat {
+      padding: 12px 2px;
+      border: 1px solid #c8d9e9;
+      border-radius: 6px;
+      background: #e7f2fc;
+      color: #245783;
+      cursor: pointer;
+    }
+
+    .seat.booked {
+      background: #d7dce2;
+      color: #7b8794;
+      cursor: not-allowed;
+    }
+
+    .seat.selected {
+      background: #2468a5;
+      color: white;
+    }
+
+    .seat:disabled { cursor: not-allowed; }
+
+    .location {
+      text-align: center;
+      margin: 15px 0;
+      font-weight: bold;
+    }
+
+    .panel {
+      margin-top: 25px;
+      padding: 20px;
+      background: #f8fafc;
+      border-radius: 10px;
+    }
+
+    label {
+      display: block;
+      margin: 12px 0 7px;
+      font-weight: bold;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #cbd5e0;
+      border-radius: 7px;
+      font-size: 16px;
+    }
+
+    button.action {
+      width: 100%;
+      margin-top: 12px;
+      padding: 13px;
+      border: none;
+      border-radius: 7px;
+      background: #2468a5;
+      color: white;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.action:disabled {
+      background: #aab5c0;
+      cursor: not-allowed;
+    }
+
+    .message {
+      text-align: center;
+      margin-top: 15px;
+      white-space: pre-line;
+      font-weight: bold;
+    }
+
+    .error { color: #d93025; }
+    .success { color: #188038; }
+
+    .divider {
+      border: 0;
+      border-top: 1px solid #dce3ea;
+      margin: 25px 0;
+    }
+
+    @media(max-width: 550px) {
+      .container { padding: 15px 10px; }
+      .seat-map { gap: 4px; }
+      .seat { padding: 10px 0; font-size: 11px; }
+    }
+  </style>
+</head>
+
+<body>
+<div class="container">
+
+  <h1>도서관 좌석 예약</h1>
+
+  <p style="text-align:center;color:#718096">
+    원하는 좌석을 선택하고 예약해주세요.
+  </p>
+
+  <div class="status">
+    <div>
+      <strong id="total">50</strong>
+      전체 좌석
+    </div>
+    <div>
+      <strong id="remaining">확인 중</strong>
+      잔여 좌석
+    </div>
+    <div>
+      <strong id="bookedCount">확인 중</strong>
+      예약 좌석
+    </div>
+  </div>
+
+  <h3>좌석 배치도</h3>
+
+  <div id="seatMap" class="seat-map"></div>
+
+  <div id="location" class="location">
+    좌석을 선택해주세요.
+  </div>
+
+  <div id="fullMessage" class="message error"></div>
+
+  <div class="panel">
+    <h3>좌석 예약</h3>
+
+    <form id="reserveForm">
+      <label for="userName">사용자명</label>
+      <input id="userName" maxlength="50"
+             placeholder="사용자명을 입력하세요">
+
+      <label for="authNumber">인증 번호 (4~12자리 숫자)</label>
+      <input id="authNumber" type="password"
+             inputmode="numeric" maxlength="12"
+             placeholder="예약 조회 및 취소에 사용할 번호">
+
+      <button class="action" id="reserveButton">
+        좌석 예약하기
+      </button>
+    </form>
+
+    <div id="reserveMessage" class="message"></div>
+  </div>
+
+  <div class="panel">
+    <h3>예약 조회 및 취소</h3>
+
+    <label for="lookupAuth">인증 번호</label>
+    <input id="lookupAuth" type="password"
+           inputmode="numeric" maxlength="12"
+           placeholder="예약 시 입력한 인증 번호">
+
+    <button class="action" id="lookupButton"
+            onclick="lookupReservation()">
+      예약 조회하기
+    </button>
+
+    <div id="lookupMessage" class="message"></div>
+
+    <button class="action" id="cancelButton"
+            onclick="cancelReservation()">
+      예약 취소하기
+    </button>
+
+    <div id="cancelMessage" class="message"></div>
+  </div>
+
+</div>
+
+<script>
+  let selectedSeat = null;
+  let bookedSeats = [];
+  let remainingSeats = 50;
+  let busy = false;
+
+  const seatMap = document.getElementById("seatMap");
+  const locationText = document.getElementById("location");
+
+  function seatLocation(number) {
+    const row = String.fromCharCode(
+      65 + Math.floor((number - 1) / 10)
+    );
+    const column = (number - 1) % 10 + 1;
+
+    return row + "열 " + column + "번";
+  }
+
+  function showMessage(id, text, type) {
+    const element = document.getElementById(id);
+    element.textContent = text;
+    element.className = "message " + (type || "");
+  }
+
+  function createSeats() {
+    seatMap.innerHTML = "";
+
+    for (let i = 1; i <= 50; i++) {
+      const button = document.createElement("button");
+
+      button.type = "button";
+      button.className = "seat";
+      button.textContent = i;
+
+      button.addEventListener("click", function() {
+        if (busy || remainingSeats <= 0) return;
+
+        if (bookedSeats.includes(i)) {
+          showMessage(
+            "reserveMessage",
+            "이미 예약된 좌석입니다.",
+            "error"
+          );
+          return;
+        }
+
+        selectedSeat = i;
+
+        locationText.textContent =
+          "선택 좌석: " + i + "번 (" +
+          seatLocation(i) + ")";
+
+        showMessage("reserveMessage", "", "");
+        renderSeats();
+      });
+
+      seatMap.appendChild(button);
+    }
+  }
+
+  function renderSeats() {
+    const buttons = document.querySelectorAll(".seat");
+
+    buttons.forEach(function(button, index) {
+      const number = index + 1;
+
+      button.classList.remove("booked", "selected");
+      button.disabled = false;
+
+      if (bookedSeats.includes(number)) {
+        button.classList.add("booked");
+        button.disabled = true;
+      } else if (number === selectedSeat) {
+        button.classList.add("selected");
+      }
+
+      if (busy || remainingSeats <= 0) {
+        button.disabled = true;
+      }
+    });
+
+    document.getElementById("reserveButton").disabled =
+      busy || remainingSeats <= 0;
+
+    document.getElementById("userName").disabled =
+      busy || remainingSeats <= 0;
+
+    document.getElementById("authNumber").disabled =
+      busy || remainingSeats <= 0;
+
+    document.getElementById("fullMessage").textContent =
+      remainingSeats <= 0
+        ? "예약 가능한 좌석이 없습니다."
+        : "";
+  }
+
+  function loadStatus() {
+    google.script.run
+      .withSuccessHandler(function(result) {
+        bookedSeats = result.bookedSeats;
+        remainingSeats = result.remainingSeats;
+
+        document.getElementById("total").textContent =
+          result.totalSeats;
+
+        document.getElementById("remaining").textContent =
+          result.remainingSeats;
+
+        document.getElementById("bookedCount").textContent =
+          result.totalSeats - result.remainingSeats;
+
+        if (selectedSeat && bookedSeats.includes(selectedSeat)) {
+          selectedSeat = null;
+          locationText.textContent =
+            "선택한 좌석이 이미 예약되었습니다.";
+        }
+
+        renderSeats();
+      })
+      .withFailureHandler(function(error) {
+        showMessage("reserveMessage", error.message, "error");
+      })
+      .getSeatStatus();
+  }
+
+  // 예약
+  document.getElementById("reserveForm")
+    .addEventListener("submit", function(event) {
+      event.preventDefault();
+
+      if (busy) return;
+
+      const name =
+        document.getElementById("userName").value.trim();
+
+      const auth =
+        document.getElementById("authNumber").value.trim();
+
+      if (!name) {
+        showMessage(
+          "reserveMessage",
+          "사용자명을 입력해주세요.",
+          "error"
+        );
+        return;
+      }
+
+      if (!selectedSeat) {
+        showMessage(
+          "reserveMessage",
+          "좌석을 선택해주세요.",
+          "error"
+        );
+        return;
+      }
+
+      if (!/^[0-9]{4,12}$/.test(auth)) {
+        showMessage(
+          "reserveMessage",
+          "인증 번호는 숫자 4~12자리로 입력해주세요.",
+          "error"
+        );
+        return;
+      }
+
+      busy = true;
+      renderSeats();
+
+      google.script.run
+        .withSuccessHandler(function(result) {
+          busy = false;
+          selectedSeat = null;
+
+          document.getElementById("userName").value = "";
+          document.getElementById("authNumber").value = "";
+
+          locationText.textContent = "좌석을 선택해주세요.";
+
+          showMessage(
+            "reserveMessage",
+            result.message +
+            "\n예약 좌석: " + result.seatNumber +
+            "번 (" + seatLocation(result.seatNumber) + ")",
+            "success"
+          );
+
+          loadStatus();
+        })
+        .withFailureHandler(function(error) {
+          busy = false;
+          showMessage("reserveMessage", error.message, "error");
+          loadStatus();
+        })
+        .reserveSeat(name, selectedSeat, auth);
+    });
+
+  // 인증 번호로 예약 조회
+  function lookupReservation() {
+    const auth =
+      document.getElementById("lookupAuth").value.trim();
+
+    showMessage("lookupMessage", "", "");
+
+    if (!/^[0-9]{4,12}$/.test(auth)) {
+      showMessage(
+        "lookupMessage",
+        "인증 번호를 4~12자리 숫자로 입력해주세요.",
+        "error"
+      );
+      return;
+    }
+
+    document.getElementById("lookupButton").disabled = true;
+
+    google.script.run
+      .withSuccessHandler(function(result) {
+        document.getElementById("lookupButton").disabled = false;
+
+        showMessage(
+          "lookupMessage",
+          "예약자: " + result.userName +
+          "\n좌석: " + result.seatNumber +
+          "번 (" + seatLocation(result.seatNumber) + ")",
+          "success"
+        );
+      })
+      .withFailureHandler(function(error) {
+        document.getElementById("lookupButton").disabled = false;
+        showMessage("lookupMessage", error.message, "error");
+      })
+      .findReservation(auth);
+  }
+
+  // 인증 번호로 예약 취소
+  function cancelReservation() {
+    const auth =
+      document.getElementById("lookupAuth").value.trim();
+
+    if (!/^[0-9]{4,12}$/.test(auth)) {
+      showMessage(
+        "cancelMessage",
+        "인증 번호를 4~12자리 숫자로 입력해주세요.",
+        "error"
+      );
+      return;
+    }
+
+    if (!confirm("해당 인증 번호의 예약을 취소하시겠습니까?")) {
+      return;
+    }
+
+    document.getElementById("cancelButton").disabled = true;
+
+    google.script.run
+      .withSuccessHandler(function(result) {
+        document.getElementById("cancelButton").disabled = false;
+
+        showMessage(
+          "cancelMessage",
+          result.message +
+          "\n취소 좌석: " + result.seatNumber +
+          "번 (" + seatLocation(result.seatNumber) + ")",
+          "success"
+        );
+
+        document.getElementById("lookupAuth").value = "";
+
+        loadStatus();
+      })
+      .withFailureHandler(function(error) {
+        document.getElementById("cancelButton").disabled = false;
+        showMessage("cancelMessage", error.message, "error");
+      })
+      .cancelReservation(auth);
+  }
+
+  createSeats();
+  loadStatus();
+</script>
+</body>
+</html>
